@@ -110,3 +110,27 @@ def test_expiry_filter_covers_april_2020():
     assert blocked["2020-04-14":"2020-04-22"].all()
     assert not blocked["2020-04-01":"2020-04-13"].any()
     assert not blocked["2020-04-23":].any()
+
+
+# --- benchmark and bootstrap -------------------------------------------------------------
+
+def test_zscore_benchmark_has_no_look_ahead_and_matches_definition():
+    x, leg = _ou_series(400, seed=4)
+    bt = backtest(x, Rule(model="zscore", window=50), leg)
+    t = 200
+    past = x.iloc[t - 50:t]
+    assert bt["s_score"].iloc[t] == pytest.approx((x.iloc[t - 1] - past.mean()) / past.std())
+    shocked = x.copy()
+    shocked.iloc[t] += 30
+    b1 = backtest(shocked, Rule(model="zscore", window=50), leg)
+    np.testing.assert_array_equal(bt["s_score"].iloc[:t + 1], b1["s_score"].iloc[:t + 1])
+
+
+def test_block_bootstrap_interval_covers_the_true_sharpe():
+    from spreadarb.stats import block_bootstrap_sharpe
+    rng = np.random.default_rng(0)
+    true_sharpe = 1.0
+    r = rng.normal(true_sharpe / np.sqrt(252) * 0.01, 0.01, 2520)     # ten years, Sharpe 1
+    lo, hi = block_bootstrap_sharpe(r, n_boot=1000)
+    assert lo < true_sharpe < hi
+    assert 0.8 < hi - lo < 1.6          # about +/- 2 / sqrt(10 years)

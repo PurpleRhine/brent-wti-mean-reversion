@@ -38,6 +38,7 @@ class Rule:
     max_half_life: float = 60.0  # trade only if the spread reverts within about three months
     cost: float = 0.01           # USD per barrel and leg per transaction (about one tick)
     expiry_buffer: int = 0       # 0 = off; else flat from this many business days before WTI expiry
+    model: str = "ou"            # "ou": OU s-score; "zscore": plain rolling z-score (benchmark)
 
 
 def positions(s_score: np.ndarray, half_life: np.ndarray, rule: Rule, blocked=None) -> np.ndarray:
@@ -63,6 +64,15 @@ def positions(s_score: np.ndarray, half_life: np.ndarray, rule: Rule, blocked=No
     return pos[0] if np.ndim(s_score) == 1 else pos
 
 
+def rolling_zscore(spread: pd.Series, window: int) -> dict:
+    """Benchmark signal without any model: z = (x[t-1] - mean) / std over x[t-window] .. x[t-1].
+    No mean-reversion estimate, so there is no half-life filter (half_life is set to 0)."""
+    past = spread.shift(1).rolling(window)
+    mean, std = past.mean().to_numpy(), past.std().to_numpy()
+    z = (spread.shift(1).to_numpy() - mean) / std
+    return {"mu": mean, "sigma_eq": std, "half_life": np.where(np.isfinite(z), 0.0, np.nan), "s_score": z}
+
+
 def backtest(spread: pd.Series, rule: Rule, leg_price: pd.Series, roll_adjust: bool = True) -> pd.DataFrame:
     """Daily backtest.
 
@@ -73,7 +83,12 @@ def backtest(spread: pd.Series, rule: Rule, leg_price: pd.Series, roll_adjust: b
     Returns a DataFrame with the OU estimates, the position, the P&L in USD and the return
     `ret` as a decimal fraction of the leg value (0.01 = 1%).
     """
-    ou = rolling_ou(spread.to_numpy(), rule.window)
+    if rule.model == "ou":
+        ou = rolling_ou(spread.to_numpy(), rule.window)
+    elif rule.model == "zscore":
+        ou = rolling_zscore(spread, rule.window)
+    else:
+        raise ValueError(f"unknown model {rule.model!r}")
     blocked = expiry_block(spread.index, rule.expiry_buffer).to_numpy()
     pos = positions(ou["s_score"], ou["half_life"], rule, blocked)
     d_spread = np.r_[0.0, np.diff(spread.to_numpy())]
