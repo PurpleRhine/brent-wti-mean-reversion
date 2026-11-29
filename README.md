@@ -1,18 +1,23 @@
 # brent-wti-spread-arbitrage
 
-**Is the Brent–WTI crude oil spread mean-reverting, and can an Ornstein–Uhlenbeck trading rule
-make money on it after costs, out of sample?**
+**A naive backtest of a Brent–WTI mean-reversion strategy shows a Sharpe ratio of 0.58 that even
+looks statistically significant. This repository shows why it is not real: two data artefacts
+(asynchronous spot prices and futures contract rolls) create the edge, and a hidden tail risk
+(April 2020) destroys it out of sample.**
 
 Brent (North Sea) and WTI (Cushing, Oklahoma) are both light sweet crude. Physical arbitrage,
 shipping oil from one market to the other, should keep their price difference within transport
-costs. This project models the spread as an **Ornstein–Uhlenbeck (OU) process**, trades it with an
-s-score rule in the spirit of Avellaneda & Lee (2010), and tests it honestly: rule chosen on
-2008–2016 only, run once on 2017–2026, on **tradable futures** with contract rolls handled
-correctly, transaction costs and no look-ahead.
+costs. The project models the spread as an **Ornstein–Uhlenbeck (OU) process**, trades it with an
+s-score rule in the spirit of Avellaneda & Lee (2010) and tests it on **tradable futures**, with
+contract rolls handled correctly, transaction costs, no look-ahead, a development/test split,
+bootstrap confidence intervals, a simple z-score benchmark and a Monte Carlo study of model risk.
+Despite the repository name, this is relative-value spread trading, not risk-free arbitrage.
 
-The short answer: the spread is mean-reverting, but on correctly measured data the trading edge is
-small and fragile, and the strategy carries a hidden tail risk. Most of the profits a naive backtest
-shows come from two **data artefacts**, which this project identifies and removes.
+| | Sharpe ratio | 95% confidence interval |
+|:--|--:|:--|
+| Naive backtest, development 2008–2016 (roll jumps counted as P&L) | 0.58 | [0.30, 0.97] |
+| Correct backtest, development 2008–2016 | 0.22 | [−0.45, 0.88] |
+| Correct backtest, test 2017–2026 | −0.30 | [−0.56, 0.56] |
 
 ![Brent and WTI since 1987, the spread and a rolling stationarity test](figures/01_spread_history.png)
 
@@ -49,7 +54,10 @@ several times larger, in both directions. Spread levels are in USD per barrel; t
    **0.58 to 0.22**. In 2022, all five "winning" trades were Brent contracts squeezed before expiry:
    naive +2% to +5% each, real −1.9% to +1.0%.
 4. **On clean data the edge is small and not robust.** Development 2008–2016: +1.2% per year,
-   Sharpe ratio 0.22, and neighbouring parameter values range from −0.5 to +0.4.
+   Sharpe ratio 0.22, and neighbouring parameter values range from −0.5 to +0.4. Every
+   roll-corrected 95% bootstrap confidence interval contains zero; only the naive backtest's does
+   not. The OU rule beats a plain rolling z-score (−0.02 in development) thanks to its half-life
+   filter, but the difference is far inside the confidence intervals.
 5. **Out of sample: picking up nickels in front of a steamroller.** Most test years are small
    gains or losses, but on 20 April 2020 the expiring WTI future fell to −$37 while the rule was
    long WTI: **−190% of the Brent leg in one day**. Test 2017–2026: −18.3% per year, Sharpe −0.30.
@@ -98,9 +106,11 @@ model refuses to trade.*
 *Left: on spot data, about a third of every daily spread move reverses the next day, much more than
 on futures. That is measurement noise from asynchronous price assessments, not tradable mean
 reversion. Middle: on the days on which the continuous futures series switch to the next contract,
-the spread moves about 1.0 USD/bbl, compared with 0.3–0.6 on other days. Right: the same rule on
-the same dates. Spot data suggest a money machine (+502%); counting roll jumps as profit overstates
-the futures result; only the roll-corrected line is achievable.*
+the spread moves about 1.0 USD/bbl, compared with 0.3–0.6 on other days. Right: hypothetical
+backtests of the same rule on the same dates. FRED spot prices are assessments, not prices anyone
+could trade at, so the orange line (+502%) is not achievable; most of it comes from 20 April 2020,
+when the rule happened to be long the spread on spot data. Counting roll jumps as profit (dotted)
+overstates the futures result. Only the solid blue line was tradable.*
 
 **How rolls are handled.** Yahoo's `BZ=F` and `CL=F` are continuous front-month series without roll
 adjustment. The expiry calendar is computed from the exchange rules (`src/spreadarb/futures.py`):
@@ -150,15 +160,21 @@ unchanged and run once on the test period.*
 
 ![Backtest](figures/06_backtest.png)
 
-| Returns in % of the Brent leg | Return p.a. | Volatility p.a. | Sharpe | Max drawdown | Worst day | Profitable years | Trades |
-|:--|--:|--:|--:|--:|--:|:--|--:|
-| Development 2008–2016 | 1.2% | 5.7% | 0.22 | −17.1% | −6.9% | 4 of 9 | 8 |
-| Development, without roll correction (naive) | 5.7% | 9.9% | 0.58 | −10.6% | −6.9% | 6 of 9 | 8 |
-| **Test 2017–2026** | **−18.3%** | **60.7%** | **−0.30** | **−198.1%** | **−190.1%** | 6 of 10 | 20 |
-| Test without the April 2020 trade (hindsight) | 1.1% | 4.5% | 0.25 | −7.9% | −3.7% | 7 of 10 | 19 |
-| Development, expiry filter | 1.0% | 3.5% | 0.27 | −5.8% | −2.3% | 1 of 9 | 3 |
-| Test, expiry filter | −0.6% | 2.4% | −0.26 | −7.9% | −3.0% | 4 of 10 | 17 |
-| Test, costs $0.05/bbl per leg | −18.8% | 60.7% | −0.31 | −200.3% | −190.1% | 6 of 10 | 20 |
+| Returns in % of the Brent leg | Return p.a. | Volatility p.a. | Sharpe | Sharpe 95% CI | Max drawdown | Worst day | Profitable years | Trades |
+|:--|--:|--:|--:|:--|--:|--:|:--|--:|
+| Development 2008–2016 | 1.2% | 5.7% | 0.22 | [−0.45, 0.88] | −17.1% | −6.9% | 4 of 9 | 8 |
+| Development, naive (roll jumps as P&L) | 5.7% | 9.9% | 0.58 | [0.30, 0.97] | −10.6% | −6.9% | 6 of 9 | 8 |
+| Development, z-score benchmark | −0.2% | 8.4% | −0.02 | [−0.71, 0.73] | −37.3% | −10.0% | 5 of 9 | 19 |
+| Development, expiry filter | 1.0% | 3.5% | 0.27 | [−0.20, 0.65] | −5.8% | −2.3% | 1 of 9 | 3 |
+| **Test 2017–2026** | **−18.3%** | **60.7%** | **−0.30** | [−0.56, 0.56] | **−198.1%** | **−190.1%** | 6 of 10 | 20 |
+| Test without the April 2020 trade (hindsight) | 1.1% | 4.5% | 0.25 | [−0.27, 0.63] | −7.9% | −3.7% | 7 of 10 | 19 |
+| Test, z-score benchmark | −19.2% | 60.8% | −0.32 | [−0.58, 0.46] | −201.2% | −190.1% | 7 of 10 | 44 |
+| Test, expiry filter | −0.6% | 2.4% | −0.26 | [−0.94, 0.33] | −7.9% | −3.0% | 4 of 10 | 17 |
+| Test, costs $0.05/bbl per leg | −18.8% | 60.7% | −0.31 | [−0.57, 0.47] | −200.3% | −190.1% | 6 of 10 | 20 |
+
+The z-score benchmark uses the same thresholds and window but a plain rolling mean and standard
+deviation instead of the OU fit (no half-life filter). Confidence intervals come from a
+moving-block bootstrap of the daily returns (blocks of 21 days, 2,000 resamples).
 
 Return per calendar year (development | test):
 
@@ -189,6 +205,31 @@ What a desk would do differently: roll out of the front month well before expiry
 filter), size positions by the loss in a gap scenario rather than by volatility, or trade the
 second-month contracts, which fell only to about $20 that day.
 
+## How certain are these numbers?
+
+![Sharpe ratio confidence intervals](figures/09_sharpe_confidence.png)
+
+*Dots: Sharpe ratios from the table. Bars: 95% block-bootstrap confidence intervals. The only
+interval that excludes zero is the naive development backtest: the roll artefact does not just
+inflate the Sharpe ratio, it makes it look statistically significant. With about two trades a year,
+ten years of data cannot separate a small edge from luck.*
+
+## Research log: what changed after looking at the test period
+
+A test period is only clean if nothing is changed after looking at it. In this project, two things
+were added after the first test run, and they are reported here instead of being hidden:
+
+1. **Roll correction.** The first version booked the jumps of the continuous futures series as
+   P&L. Building the expiry filter revealed that many trades sat on roll days. The correction is a
+   data fix, not a rule change, and it was applied to both periods.
+2. **Expiry filter.** Motivated by April 2020, so it is shown only as a sensitivity, never as the
+   main result.
+
+The trading rule itself (entry 2.5, exit 1.0, stop 4.0, window 126 days, half-life ≤ 60) was fixed
+on the development period before the test period was run and has not been changed since. After the
+roll correction, the development grid no longer favours it (see above), but re-optimising on noise
+would only make the backtest look better, not the strategy.
+
 ## Monte Carlo: what if the spread really were OU?
 
 ![Monte Carlo](figures/07_monte_carlo.png)
@@ -207,13 +248,13 @@ quantile of both worlds: a Gaussian model does not produce a day like 20 April 2
 pip install -r requirements.txt
 pip install -e .
 python scripts/run_spread_analysis.py   # figures 1-3, results/regimes.md
-python scripts/run_backtest.py          # figures 4-8, results/backtest.md
-pytest -q                               # 17 tests
+python scripts/run_backtest.py          # figures 4-9, results/backtest.md
+pytest -q                               # 19 tests
 ```
 
 The tests cover OU estimation and exact simulation, the absence of look-ahead, P&L, costs and
 returns by hand, the expiry calendar (including the May 2020 WTI expiry and the 2015 Brent rule
-change), the expiry filter and the roll correction.
+change), the expiry filter, the roll correction, the z-score benchmark and the bootstrap.
 
 ## Project structure
 
@@ -222,8 +263,8 @@ src/spreadarb/
     data.py        FRED spot and Yahoo futures prices, cached in data/
     futures.py     expiry calendar of Brent and WTI, roll days, expiry filter
     ou.py          OU fit (AR(1) / MLE), exact simulation, vectorised rolling fit without look-ahead
-    strategy.py    s-score rule, futures backtest with costs and roll correction, performance, trades
-    stats.py       ADF, rolling ADF, Engle-Granger cointegration
+    strategy.py    s-score rule (OU or z-score), futures backtest with costs and roll correction
+    stats.py       ADF, rolling ADF, Engle-Granger cointegration, block bootstrap of the Sharpe ratio
     plotting.py    shared colours and style
 scripts/           the two analyses (with "# Interpretation:" comments after every figure)
 tests/             unit tests (run on GitHub Actions)
@@ -239,8 +280,10 @@ figures/, results/ outputs
   and is directly tradable. The estimated hedge ratios (0.87–1.19) are close to 1.
 * **Daily closes only:** no intraday execution, bid/ask only through the cost parameter, no margin
   or financing costs.
-* **Few trades:** about two per year, so every Sharpe ratio has a wide confidence interval; the
-  Monte Carlo study shows how wide (0.23 to 0.99 even in a perfect OU world).
+* **Few trades:** about two per year, so every Sharpe ratio has a wide confidence interval (see
+  figure 9). The block bootstrap also understates tail risk: a resample can simply miss 20 April 2020.
+* **Unit:** returns relative to the value of one leg are intuitive but unusual; a desk would rather
+  size the position by risk (e.g. a fixed loss in a stress scenario) and report return on that capital.
 
 ## Related projects
 

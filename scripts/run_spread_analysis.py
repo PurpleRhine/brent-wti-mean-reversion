@@ -216,8 +216,13 @@ for bt, color, ls, label in [(bt_spot, C_SPOT, "-", "Spot data (not tradable)"),
     ax3.plot(c.index, c, color=color, lw=1.2, ls=ls, label=label)
     ax3.text(c.index[-1], c.iloc[-1], f" {c.iloc[-1]:+.0f}%", color=INK2, fontsize=8, va="center")
 ax3.axhline(0, color=INK2, lw=0.6)
+d20 = pd.Timestamp("2020-04-20")
+side = "long" if bt_spot.loc[d20, "position"] > 0 else "short"
+ax3.annotate(f"20 Apr 2020: on spot data the rule\nhappened to be {side} the spread",
+             xy=(d20, 100 * bt_spot["ret"].cumsum().loc[d20]), xytext=(pd.Timestamp("2009-01-01"), 300),
+             fontsize=8, color=INK2, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.6))
 ax3.set_ylabel("Cumulative return, % of the Brent leg")
-ax3.set_title("Same rule, same dates, three data sets")
+ax3.set_title("Hypothetical backtests: only the solid blue line was tradable")
 ax3.legend(loc="upper left", fontsize=8)
 fig.tight_layout()
 save(fig, "03_data_trap.png")

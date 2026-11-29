@@ -35,3 +35,21 @@ def lag1_autocorr(x: pd.Series) -> float:
     """First-order autocorrelation of daily changes. Strongly negative = noise that reverses next day."""
     d = x.diff().dropna()
     return float(d.autocorr(1))
+
+
+def block_bootstrap_sharpe(ret, n_boot: int = 2000, block: int = 21, level: float = 0.95, seed: int = 1):
+    """Confidence interval for the annualised Sharpe ratio of daily returns by a moving-block
+    bootstrap: the series is cut into blocks of `block` days (about one month, so that trades and
+    volatility clusters stay together) which are drawn with replacement.
+    Returns (lower, upper)."""
+    r = np.asarray(ret, dtype=float)
+    T = len(r)
+    rng = np.random.default_rng(seed)
+    n_blocks = int(np.ceil(T / block))
+    starts = rng.integers(0, T - block + 1, size=(n_boot, n_blocks))
+    idx = (starts[:, :, None] + np.arange(block)).reshape(n_boot, -1)[:, :T]
+    sample = r[idx]
+    sd = sample.std(axis=1)
+    sharpe = np.where(sd > 0, sample.mean(axis=1) / np.where(sd > 0, sd, 1) * np.sqrt(252), 0.0)
+    a = (1 - level) / 2
+    return tuple(np.quantile(sharpe, [a, 1 - a]))

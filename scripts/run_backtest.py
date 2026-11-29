@@ -16,6 +16,7 @@ Figures
     06_backtest.png             cumulative and yearly returns, development vs. test
     07_monte_carlo.png          Sharpe ratio in an OU world vs. the real periods
     08_april_2020.png           the worst trade, day by day
+    09_sharpe_confidence.png    bootstrap confidence intervals of all variants
 Tables
     results/backtest.md
 
@@ -34,8 +35,9 @@ from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 from spreadarb.data import load_futures, spread
 from spreadarb.futures import expiry_block, roll_days, wti_last_trading_days
 from spreadarb.ou import rolling_ou, simulate_OU
-from spreadarb.plotting import (AQUA, BLUE, C_BRENT, C_FUT, C_LONG, C_MODEL, C_SHORT, C_SPREAD, C_WTI,
+from spreadarb.plotting import (AQUA, AXIS, BLUE, VIOLET, C_BRENT, C_FUT, C_LONG, C_MODEL, C_SHORT, C_SPREAD, C_WTI,
                                 INK, INK2, ORANGE, SHADE, save, set_style)
+from spreadarb.stats import block_bootstrap_sharpe
 from spreadarb.strategy import BARRELS, Rule, backtest, performance, positions, trade_list
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,18 +179,29 @@ def n_trades(tl, a, b):
 
 
 tl_filter = trade_list(bt_filter)
-rows = {}
-for name, (a, b) in {"Development 2008-2016": DEV, "Test 2017-2026": TEST}.items():
-    rows[name] = performance(ret[a:b]) | {"Trades": n_trades(trades, a, b)}
-rows["Test without the April 2020 trade (hindsight)"] = performance(ret_ex[TEST[0]:TEST[1]]) | {
-    "Trades": n_trades(trades, *TEST) - 1}
-for name, (a, b) in {"Development, expiry filter": DEV, "Test, expiry filter": TEST}.items():
-    rows[name] = performance(ret_filter[a:b]) | {"Trades": n_trades(tl_filter, a, b)}
-rows["Development, WITHOUT roll correction"] = performance(bt_noroll["ret"][DEV[0]:DEV[1]]) | {
-    "Trades": n_trades(trade_list(bt_noroll), *DEV)}
+bt_z = backtest(fut, Rule(model="zscore"), brent)     # benchmark: plain rolling z-score, no OU model
+tl_z = trade_list(bt_z)
+tl_noroll = trade_list(bt_noroll)
+
+# every variant: (daily returns of the period, number of trades)
+variants = {
+    "Development 2008-2016": (ret[DEV[0]:DEV[1]], n_trades(trades, *DEV)),
+    "Test 2017-2026": (ret[TEST[0]:TEST[1]], n_trades(trades, *TEST)),
+    "Test without the April 2020 trade (hindsight)": (ret_ex[TEST[0]:TEST[1]], n_trades(trades, *TEST) - 1),
+    "Development, WITHOUT roll correction (naive)": (bt_noroll["ret"][DEV[0]:DEV[1]], n_trades(tl_noroll, *DEV)),
+    "Development, z-score benchmark": (bt_z["ret"][DEV[0]:DEV[1]], n_trades(tl_z, *DEV)),
+    "Test, z-score benchmark": (bt_z["ret"][TEST[0]:TEST[1]], n_trades(tl_z, *TEST)),
+    "Development, expiry filter": (ret_filter[DEV[0]:DEV[1]], n_trades(tl_filter, *DEV)),
+    "Test, expiry filter": (ret_filter[TEST[0]:TEST[1]], n_trades(tl_filter, *TEST)),
+}
 for c in [0.0, 0.05]:
     r_c = backtest(fut, Rule(cost=c), brent)["ret"]
-    rows[f"Test, costs {c:.2f} $/bbl per leg"] = performance(r_c[TEST[0]:TEST[1]]) | {"Trades": n_trades(trades, *TEST)}
+    variants[f"Test, costs {c:.2f} $/bbl per leg"] = (r_c[TEST[0]:TEST[1]], n_trades(trades, *TEST))
+
+rows = {}
+for name, (r_, n_) in variants.items():
+    lo_ci, hi_ci = block_bootstrap_sharpe(r_)
+    rows[name] = performance(r_) | {"Sharpe 95% CI": f"[{lo_ci:.2f}, {hi_ci:.2f}]", "Trades": n_}
 table = pd.DataFrame(rows).T
 yearly = 100 * ret.groupby(ret.index.year).sum()
 yearly_filter = 100 * ret_filter.groupby(ret_filter.index.year).sum()
@@ -400,10 +413,55 @@ save(fig, "08_april_2020.png")
 # against a jump: it closed the position one close too late. The grey bands show the expiry filter:
 # it would have blocked this trade, because the entry already lay inside the five days before expiry.
 
+# ======================================================================================
+# Figure 9: how certain are these Sharpe ratios? Block-bootstrap confidence intervals
+# ======================================================================================
+show = [("Development 2008-2016, naive (roll jumps as P&L)", "Development, WITHOUT roll correction (naive)", ORANGE),
+        ("Development 2008-2016, OU rule", "Development 2008-2016", BLUE),
+        ("Development 2008-2016, z-score benchmark", "Development, z-score benchmark", VIOLET),
+        ("Development 2008-2016, expiry filter", "Development, expiry filter", AQUA),
+        ("Test 2017-2026, OU rule", "Test 2017-2026", BLUE),
+        ("Test 2017-2026, without April 2020 (hindsight)", "Test without the April 2020 trade (hindsight)", BLUE),
+        ("Test 2017-2026, z-score benchmark", "Test, z-score benchmark", VIOLET),
+        ("Test 2017-2026, expiry filter", "Test, expiry filter", AQUA)]
+fig, ax = plt.subplots(figsize=(11, 5))
+q05, q95 = np.quantile(sr_ou, [0.05, 0.95])
+ax.axvspan(q05, q95, color=SHADE, lw=0, zorder=0)
+ax.text((q05 + q95) / 2, len(show) - 0.35, "grey: 90% range of the rule in a perfect OU world",
+        ha="center", va="center", fontsize=8, color=INK2)
+ax.axvline(0, color=INK2, lw=0.8)
+for i, (label, key, color) in enumerate(show):
+    r_ = variants[key][0]
+    lo_ci, hi_ci = block_bootstrap_sharpe(r_)
+    sr_ = sharpe(r_)
+    ax.plot([lo_ci, hi_ci], [i, i], color=color, lw=2.2, solid_capstyle="round")
+    ax.plot(sr_, i, marker="o", ms=7, color=color, mec="white", mew=1.2)
+    ax.text(hi_ci + 0.04, i, f"{sr_:+.2f}  [{lo_ci:+.2f}, {hi_ci:+.2f}]", va="center", fontsize=8, color=INK2)
+ax.axhline(3.5, color=AXIS, lw=0.8)
+ax.set_yticks(range(len(show)), [label for label, _, _ in show], fontsize=9)
+ax.invert_yaxis()
+ax.set_ylim(len(show) - 0.1, -0.6)
+ax.set_xlim(-1.4, 2.1)
+ax.set_xlabel("Annualised Sharpe ratio with 95% block-bootstrap confidence interval (blocks of 21 days)")
+ax.set_title("Only the naive backtest looks significant, and its edge is an artefact of contract rolls")
+ax.grid(axis="y", visible=False)
+fig.tight_layout()
+save(fig, "09_sharpe_confidence.png")
+# Interpretation: the dots are the Sharpe ratios of the tables, the bars show what else could
+# have come out with the same daily returns in a different order (moving-block bootstrap). The
+# only interval that excludes zero is the naive development backtest: the roll artefact does not
+# just inflate the Sharpe ratio, it even makes it look statistically significant. Every
+# roll-corrected variant contains zero: with about two trades a year, the data cannot separate a
+# small edge from luck. The OU rule beats the plain z-score in the development period (0.22 vs.
+# -0.02), mainly because its half-life filter keeps it out of non-mean-reverting regimes such as
+# 2011-13, but the difference is far inside the confidence intervals.
+
 fmt = table.copy()
 for c in ["Return per year (%)", "Volatility per year (%)", "Max drawdown (%)", "Worst day (%)"]:
     fmt[c] = fmt[c].map(lambda v: f"{v:.1f}")
 fmt["Sharpe ratio"] = fmt["Sharpe ratio"].map(lambda v: f"{v:.2f}")
+fmt = fmt[["Return per year (%)", "Volatility per year (%)", "Sharpe ratio", "Sharpe 95% CI",
+           "Max drawdown (%)", "Worst day (%)", "Profitable years", "Trades"]]
 text = ("## Rule\n\n" + f"window {rule.window} days, entry |s| > {rule.entry}, exit |s| < {rule.exit}, "
         f"stop |s| > {rule.stop}, half-life <= {rule.max_half_life:g} days, costs {rule.cost} $/bbl per leg. "
         f"Expiry filter: flat from {FILTER_DAYS} business days before WTI expiry to the roll day.\n\n"

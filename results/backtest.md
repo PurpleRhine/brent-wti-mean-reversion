@@ -6,16 +6,18 @@ Unit: returns in % of the value of the Brent leg (1,000 bbl x Brent price at the
 
 ## Futures backtest
 
-|                                               |   Return per year (%) |   Volatility per year (%) |   Sharpe ratio |   Max drawdown (%) |   Worst day (%) | Profitable years   |   Trades |
-|:----------------------------------------------|----------------------:|--------------------------:|---------------:|-------------------:|----------------:|:-------------------|---------:|
-| Development 2008-2016                         |                   1.2 |                       5.7 |           0.22 |              -17.1 |            -6.9 | 4 of 9             |        8 |
-| Test 2017-2026                                |                 -18.3 |                      60.7 |          -0.3  |             -198.1 |          -190.1 | 6 of 10            |       20 |
-| Test without the April 2020 trade (hindsight) |                   1.1 |                       4.5 |           0.25 |               -7.9 |            -3.7 | 7 of 10            |       19 |
-| Development, expiry filter                    |                   1   |                       3.5 |           0.27 |               -5.8 |            -2.3 | 1 of 9             |        3 |
-| Test, expiry filter                           |                  -0.6 |                       2.4 |          -0.26 |               -7.9 |            -3   | 4 of 10            |       17 |
-| Development, WITHOUT roll correction          |                   5.7 |                       9.9 |           0.58 |              -10.6 |            -6.9 | 6 of 9             |        8 |
-| Test, costs 0.00 $/bbl per leg                |                 -18.2 |                      60.7 |          -0.3  |             -198   |          -190.1 | 6 of 10            |       20 |
-| Test, costs 0.05 $/bbl per leg                |                 -18.8 |                      60.7 |          -0.31 |             -200.3 |          -190.1 | 6 of 10            |       20 |
+|                                               |   Return per year (%) |   Volatility per year (%) |   Sharpe ratio | Sharpe 95% CI   |   Max drawdown (%) |   Worst day (%) | Profitable years   |   Trades |
+|:----------------------------------------------|----------------------:|--------------------------:|---------------:|:----------------|-------------------:|----------------:|:-------------------|---------:|
+| Development 2008-2016                         |                   1.2 |                       5.7 |           0.22 | [-0.45, 0.88]   |              -17.1 |            -6.9 | 4 of 9             |        8 |
+| Test 2017-2026                                |                 -18.3 |                      60.7 |          -0.3  | [-0.56, 0.56]   |             -198.1 |          -190.1 | 6 of 10            |       20 |
+| Test without the April 2020 trade (hindsight) |                   1.1 |                       4.5 |           0.25 | [-0.27, 0.63]   |               -7.9 |            -3.7 | 7 of 10            |       19 |
+| Development, WITHOUT roll correction (naive)  |                   5.7 |                       9.9 |           0.58 | [0.30, 0.97]    |              -10.6 |            -6.9 | 6 of 9             |        8 |
+| Development, z-score benchmark                |                  -0.2 |                       8.4 |          -0.02 | [-0.71, 0.73]   |              -37.3 |           -10   | 5 of 9             |       19 |
+| Test, z-score benchmark                       |                 -19.2 |                      60.8 |          -0.32 | [-0.58, 0.46]   |             -201.2 |          -190.1 | 7 of 10            |       44 |
+| Development, expiry filter                    |                   1   |                       3.5 |           0.27 | [-0.20, 0.65]   |               -5.8 |            -2.3 | 1 of 9             |        3 |
+| Test, expiry filter                           |                  -0.6 |                       2.4 |          -0.26 | [-0.94, 0.33]   |               -7.9 |            -3   | 4 of 10            |       17 |
+| Test, costs 0.00 $/bbl per leg                |                 -18.2 |                      60.7 |          -0.3  | [-0.56, 0.58]   |             -198   |          -190.1 | 6 of 10            |       20 |
+| Test, costs 0.05 $/bbl per leg                |                 -18.8 |                      60.7 |          -0.31 | [-0.57, 0.47]   |             -200.3 |          -190.1 | 6 of 10            |       20 |
 
 ## Development grid: Sharpe ratio (rows entry, columns exit)
 
