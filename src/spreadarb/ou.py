@@ -3,10 +3,10 @@
     dX(t) = lamb * (mu - X(t)) dt + sigma dW(t)
 
 lamb is the speed of mean reversion, mu the long-run level and sigma the volatility. It is the
-Gaussian relative of the CIR process that drives the Heston variance in the Computational Finance
-course (Notebook 05): same mean-reverting drift, but without the square root in the diffusion.
+Gaussian relative of the CIR process that drives the variance in the Heston model: same
+mean-reverting drift, but without the square root in the diffusion.
 
-Exact discretisation on a grid with step dt (no Euler bias, as in Notebook 05):
+Exact discretisation on a grid with step dt (no Euler discretisation bias):
     X(t + dt) = mu + (X(t) - mu) e^{-lamb dt} + sigma sqrt((1 - e^{-2 lamb dt}) / (2 lamb)) Z
 This is an AR(1) process X_{i+1} = a + b X_i + eps with
     b = e^{-lamb dt},  a = mu (1 - b),  Var(eps) = sigma^2 (1 - b^2) / (2 lamb).
@@ -54,7 +54,7 @@ def fit_ou(x, dt: float = 1.0) -> OUParams:
 
 
 def simulate_OU(X0, T, lamb, mu, sigma, N, m, seed=20):
-    """Simulate N paths of the OU process on m steps with the exact discretisation (course style)."""
+    """Simulate N paths of the OU process on m steps with the exact discretisation."""
     dt = T / m
     rng = np.random.default_rng(seed=seed)
     X = np.zeros((N, m + 1))
