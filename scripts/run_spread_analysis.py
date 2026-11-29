@@ -19,9 +19,10 @@ import numpy as np
 import pandas as pd
 
 from spreadarb.data import load_futures, load_spot, spread
+from spreadarb.futures import roll_days
 from spreadarb.ou import fit_ou, rolling_ou_frame, simulate_OU
-from spreadarb.plotting import (C_BRENT, C_FUT, C_MODEL, C_SPOT, C_SPREAD, C_WTI, INK2, SHADE,
-                                save, set_style)
+from spreadarb.plotting import (C_BRENT, C_FUT, C_MODEL, C_SPOT, C_SPREAD, C_WTI, INK2, ORANGE,
+                                SHADE, save, set_style)
 from spreadarb.stats import adf_pvalue, engle_granger, lag1_autocorr, rolling_adf
 from spreadarb.strategy import Rule, backtest
 
@@ -167,14 +168,25 @@ periods = {"2008-10": ("2008", "2010"), "2011-14": ("2011", "2014"), "2015-19": 
            "2021-26": ("2021", "2026")}
 ac = pd.DataFrame({name: {"Spot": lag1_autocorr(spot[a:b]), "Futures": lag1_autocorr(fut[a:b])}
                    for name, (a, b) in periods.items()}).T
-common = fut.index.intersection(spot.index)
-bt_spot = backtest(spot[common], Rule())
-bt_fut = backtest(fut[common], Rule())
 
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.6), width_ratios=[1, 1.35])
+# roll days: the continuous futures series switches to the next contract
+rolls = roll_days(fut.index)
+move = fut.diff().abs()
+roll_table = pd.DataFrame({"Roll days": [move["2008":"2015"][rolls["2008":"2015"]].mean(),
+                                          move["2016":"2026"][rolls["2016":"2026"]].mean()],
+                           "Other days": [move["2008":"2015"][~rolls["2008":"2015"]].mean(),
+                                          move["2016":"2026"][~rolls["2016":"2026"]].mean()]},
+                          index=["2008-15", "2016-26"])
+
+common = fut.index.intersection(spot.index)
+bt_spot = backtest(spot[common], Rule(), spot_prices["brent"], roll_adjust=False)
+bt_raw = backtest(fut[common], Rule(), fut_prices["brent"], roll_adjust=False)
+bt_fut = backtest(fut[common], Rule(), fut_prices["brent"])
+
+fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15, 4.8), width_ratios=[1, 0.75, 1.3])
 x = np.arange(len(ac))
 ax1.bar(x - 0.2, ac["Spot"], width=0.38, color=C_SPOT, label="Spot (FRED)")
-ax1.bar(x + 0.2, ac["Futures"], width=0.38, color=C_FUT, label="Futures (tradable)")
+ax1.bar(x + 0.2, ac["Futures"], width=0.38, color=C_FUT, label="Futures")
 for i, (s_, f_) in enumerate(zip(ac["Spot"], ac["Futures"])):
     ax1.text(i - 0.2, s_ - 0.01, f"{s_:.2f}", ha="center", va="top", fontsize=8, color=INK2)
     ax1.text(i + 0.2, f_ - 0.01, f"{f_:.2f}", ha="center", va="top", fontsize=8, color=INK2)
@@ -182,22 +194,40 @@ ax1.axhline(0, color=INK2, lw=0.6)
 ax1.set_xticks(x, ac.index)
 ax1.set_ylim(min(ac.min()) - 0.08, 0.05)
 ax1.set_ylabel("Autocorrelation of daily spread changes")
-ax1.set_title("Spot spread: about a third of every daily move reverses the next day")
-ax1.legend(loc="lower left")
+ax1.set_title("Trap 1: spot prices are asynchronous")
+ax1.legend(loc="lower left", fontsize=8)
 
-for bt, color, label in [(bt_spot, C_SPOT, "Spot data (not tradable)"), (bt_fut, C_FUT, "Futures (tradable)")]:
-    ax2.plot(bt.index, bt["pnl"].cumsum() / 1000, color=color, lw=1.2, label=label)
-    ax2.text(bt.index[-1], bt["pnl"].sum() / 1000, f" {bt['pnl'].sum() / 1000:+.0f}k", color=INK2,
-             fontsize=8, va="center")
-ax2.axhline(0, color=INK2, lw=0.6)
-ax2.set_ylabel("Cumulative P&L, thousand USD per spread unit")
-ax2.set_title("Same rule, same dates: the spot backtest is a mirage")
-ax2.legend(loc="upper left")
+x = np.arange(len(roll_table))
+ax2.bar(x - 0.2, roll_table["Roll days"], width=0.38, color=ORANGE, label="Roll days")
+ax2.bar(x + 0.2, roll_table["Other days"], width=0.38, color=C_FUT, label="Other days")
+for i, (r_, o_) in enumerate(zip(roll_table["Roll days"], roll_table["Other days"])):
+    ax2.text(i - 0.2, r_ + 0.02, f"{r_:.2f}", ha="center", fontsize=8, color=INK2)
+    ax2.text(i + 0.2, o_ + 0.02, f"{o_:.2f}", ha="center", fontsize=8, color=INK2)
+ax2.set_xticks(x, roll_table.index)
+ax2.set_ylabel("Average absolute daily spread change, USD/bbl")
+ax2.set_title("Trap 2: contract rolls")
+ax2.set_ylim(0, 1.3)
+ax2.legend(loc="upper right", fontsize=8)
+
+for bt, color, ls, label in [(bt_spot, C_SPOT, "-", "Spot data (not tradable)"),
+                             (bt_raw, C_FUT, ":", "Futures, roll jumps counted as P&L"),
+                             (bt_fut, C_FUT, "-", "Futures, roll-corrected (tradable)")]:
+    c = 100 * bt["ret"].cumsum()
+    ax3.plot(c.index, c, color=color, lw=1.2, ls=ls, label=label)
+    ax3.text(c.index[-1], c.iloc[-1], f" {c.iloc[-1]:+.0f}%", color=INK2, fontsize=8, va="center")
+ax3.axhline(0, color=INK2, lw=0.6)
+ax3.set_ylabel("Cumulative return, % of the Brent leg")
+ax3.set_title("Same rule, same dates, three data sets")
+ax3.legend(loc="upper left", fontsize=8)
 fig.tight_layout()
 save(fig, "03_data_trap.png")
 print(ac.round(2).to_string())
-# Interpretation: the FRED spot prices for Brent (London) and WTI (New York) are assessed at
-# different times of the day. News that arrives in between moves only one of the two prices and
-# is "corrected" the next day. This asynchronous noise looks like very fast mean reversion
-# (strongly negative autocorrelation) and produces a beautiful but unachievable backtest.
-# Futures settle at almost the same time, so this artefact largely disappears.
+print(roll_table.round(2).to_string())
+# Interpretation (left): the FRED spot prices for Brent (London) and WTI (New York) are assessed
+# at different times of the day. News that arrives in between moves only one of the two prices and
+# is "corrected" the next day. This asynchronous noise looks like fast mean reversion (strongly
+# negative autocorrelation). Futures settle at almost the same time, so it largely disappears.
+# (Middle): the continuous futures series switch to the next contract after each expiry. On these
+# roll days the spread moves 1.7 to 2.9 times as much as on other days, a jump that no trader
+# holding real contracts could have earned. (Right): the spot backtest is a mirage, and counting
+# the roll jumps as P&L would also overstate the futures result. All further results are roll-corrected.
