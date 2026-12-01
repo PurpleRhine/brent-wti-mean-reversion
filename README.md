@@ -1,4 +1,4 @@
-# brent-wti-spread-arbitrage
+# brent-wti-mean-reversion
 
 A naive backtest of a Brent-WTI mean-reversion strategy shows a Sharpe ratio of 0.58, and a
 bootstrap even makes it look statistically significant. The edge comes from two data artefacts,
@@ -293,7 +293,7 @@ figures/, results/ outputs
 ## Related projects
 
 [derivatives-pricing](https://github.com/PurpleRhine/derivatives-pricing) covers option pricing
-under the risk-neutral measure, [market-risk-engine](https://github.com/PurpleRhine/market-risk-engine)
+under the risk-neutral measure, [VaR-ES-Backtest](https://github.com/PurpleRhine/VaR-ES-Backtest)
 VaR and Expected Shortfall under the real-world measure.
 
 Reference: M. Avellaneda and J.-H. Lee (2010), *Statistical arbitrage in the US equities market*,
