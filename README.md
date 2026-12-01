@@ -298,3 +298,7 @@ VaR and Expected Shortfall under the real-world measure.
 
 Reference: M. Avellaneda and J.-H. Lee (2010), *Statistical arbitrage in the US equities market*,
 Quantitative Finance 10(7).
+
+## How this project was built
+
+Built with AI coding assistance (Claude Code). The research questions, the design decisions and the interpretation of the results are my own. I have reviewed all of the code and the results, and I can explain every part of them.
